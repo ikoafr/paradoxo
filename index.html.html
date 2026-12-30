@@ -1,0 +1,2205 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paradoxo • Fichas &amp; Overlay OBS (Sucessos)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Cinzel -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Tone.js para efeitos sonoros sintéticos (sem URLs externas) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <!-- Sincronização em Nuvem em Tempo Real (Opcional - para compartilhar entre PCs diferentes) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Cole aqui a configuração do seu projeto na nuvem quando hospedar online:
+        const CUSTOM_CLOUD_CONFIG = null; // Ex: { apiKey: "...", authDomain: "...", projectId: "...", ... }
+
+        const activeConfig = CUSTOM_CLOUD_CONFIG || (typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'paradoxo-rpg';
+
+        if (activeConfig) {
+            try {
+                const app = initializeApp(activeConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+                let currentUnsubscribe = null;
+
+                const initCloudAuth = async () => {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    window._cloudReady = true;
+                    window._cloudUser = auth.currentUser;
+                    if (typeof window.attachCloudRoom === 'function') {
+                        window.attachCloudRoom(window._activeCloudRoom || 'MESA-01');
+                    }
+                };
+
+                window._pushCloudState = async (room, state) => {
+                    if (!window._cloudReady || !auth.currentUser || !room || room === 'SEM-AVENTURA') return;
+                    try {
+                        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', room.toUpperCase());
+                        await setDoc(roomRef, { ...state, updatedAt: Date.now() }, { merge: true });
+                    } catch (err) {
+                        console.warn('Erro ao enviar para nuvem:', err);
+                    }
+                };
+
+                window.attachCloudRoom = (room) => {
+                    window._activeCloudRoom = (room || '').toUpperCase();
+                    if (!window._cloudReady || !auth.currentUser || !room || room === 'SEM-AVENTURA') return;
+                    if (currentUnsubscribe) {
+                        currentUnsubscribe();
+                        currentUnsubscribe = null;
+                    }
+                    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', window._activeCloudRoom);
+                    currentUnsubscribe = onSnapshot(roomRef, (snap) => {
+                        if (!snap.exists()) return;
+                        const data = snap.data();
+                        if (typeof window.onCloudStateReceived === 'function') {
+                            window.onCloudStateReceived(window._activeCloudRoom, data);
+                        }
+                    }, (err) => {
+                        console.warn('Erro na sincronização em tempo real:', err);
+                    });
+                };
+
+                initCloudAuth().catch((err) => console.warn('Falha na autenticação na nuvem:', err));
+            } catch (e) {
+                console.warn('Nuvem não inicializada, usando modo local:', e);
+            }
+        }
+    </script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Cinzel', 'serif'],
+                    },
+                    colors: {
+                        obsidian: '#0b0e14',
+                        slatepanel: '#131722',
+                        slateborder: '#232a3b',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        .bar-transition {
+            transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes dicePop {
+            0% { transform: scale(0.72) translateY(24px); opacity: 0; }
+            60% { transform: scale(1.04) translateY(-4px); opacity: 1; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+
+        @keyframes fadeOut {
+            0% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(0.95) translateY(-12px); }
+        }
+
+        .toast-enter {
+            animation: dicePop 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .toast-exit {
+            animation: fadeOut 0.35s ease-in forwards;
+        }
+
+        .crit-glow {
+            box-shadow: 0 0 28px rgba(250, 204, 21, 0.45), inset 0 0 12px rgba(250, 204, 21, 0.2);
+            border-color: rgba(250, 204, 21, 0.85) !important;
+        }
+
+        .fumble-glow {
+            box-shadow: 0 0 28px rgba(239, 68, 68, 0.45), inset 0 0 12px rgba(239, 68, 68, 0.2);
+            border-color: rgba(239, 68, 68, 0.85) !important;
+        }
+
+        /* Scrollbar discreta */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #2d3748; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #4a5568; }
+
+        /* Modos de fundo para o Overlay */
+        body.overlay-transparent { background: transparent !important; }
+        body.overlay-black { background: #000000 !important; }
+        body.overlay-chroma { background: #00ff00 !important; }
+
+        /* Estética Psicodélica - Paradoxo */
+        @keyframes psychedelicShift {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        .psychedelic-bg {
+            background: linear-gradient(125deg, #0b0e14, #1b1035, #0f172a, #2d0b3b, #0b1e2d);
+            background-size: 300% 300%;
+            animation: psychedelicShift 16s ease infinite;
+        }
+
+        .psychedelic-border {
+            border: 1px solid rgba(192, 132, 252, 0.35);
+            box-shadow: 0 0 24px rgba(168, 85, 247, 0.14), inset 0 0 12px rgba(34, 211, 238, 0.06);
+        }
+
+        .psychedelic-text {
+            background: linear-gradient(90deg, #e879f9, #818cf8, #22d3ee, #facc15, #e879f9);
+            background-size: 250% auto;
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            animation: psychedelicShift 8s linear infinite;
+        }
+    </style>
+</head>
+<body class="bg-obsidian text-slate-100 font-sans min-h-screen overflow-x-hidden">
+    <!-- Notificação Toast Global -->
+    <div id="app-notification" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-slate-900/95 border border-fuchsia-400/50 text-white px-4 py-2.5 rounded-xl shadow-2xl items-center gap-2 text-xs font-semibold backdrop-blur-md">
+        <i data-lucide="sparkles" class="w-4 h-4 text-fuchsia-400"></i>
+        <span id="app-notification-text"></span>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- VISUALIZAÇÃO 0: PÁGINA INICIAL (LANDING)                  -->
+    <!-- ========================================================= -->
+    <div id="landing-view" class="hidden min-h-screen w-full flex-col items-center justify-center p-6 psychedelic-bg relative overflow-hidden">
+        <!-- Botão de Conta / Login no topo direito -->
+        <div class="fixed top-4 right-4 z-20 flex items-center gap-2">
+            <div id="landing-user-badge" class="hidden items-center gap-2 bg-slatepanel/90 border border-fuchsia-400/40 rounded-xl px-3 py-1.5 backdrop-blur-md">
+                <i data-lucide="user-check" class="w-3.5 h-3.5 text-fuchsia-300"></i>
+                <span id="landing-user-name" class="text-xs font-bold text-white"></span>
+                <button onclick="logoutUser()" class="text-[10px] text-slate-400 hover:text-red-400 font-semibold ml-1 transition">Sair</button>
+            </div>
+            <button id="landing-login-btn" onclick="openLoginModal()" class="px-3.5 py-2 rounded-xl bg-slatepanel/90 hover:bg-slate-800 border border-slateborder hover:border-fuchsia-400/60 text-xs font-bold text-slate-200 transition flex items-center gap-1.5 backdrop-blur-md">
+                <i data-lucide="log-in" class="w-3.5 h-3.5 text-fuchsia-400"></i>
+                Entrar / Conta
+            </button>
+        </div>
+
+        <div class="w-full max-w-3xl flex flex-col items-center gap-8 text-center relative z-10">
+            <div class="flex flex-col items-center gap-3">
+                <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-cyan-400 flex items-center justify-center shadow-2xl shadow-fuchsia-500/30">
+                    <i data-lucide="dices" class="w-9 h-9 text-white"></i>
+                </div>
+                <h1 class="font-display text-4xl sm:text-5xl font-bold tracking-widest uppercase psychedelic-text">Paradoxo</h1>
+                <p class="text-sm text-purple-200/80 max-w-md">Fichas independentes, campanhas simultâneas e overlay transparente direto para o OBS.</p>
+            </div>
+
+            <!-- Botões principais desvinculados -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
+                <button onclick="enterAsMaster()" class="group bg-slatepanel/90 hover:bg-slate-800/90 psychedelic-border rounded-2xl p-6 text-left flex flex-col gap-3 transition hover:-translate-y-0.5">
+                    <div class="w-11 h-11 rounded-xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center group-hover:scale-105 transition">
+                        <i data-lucide="crown" class="w-5 h-5 text-indigo-300"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-white">Acesso do Mestre</h2>
+                        <p class="text-xs text-slate-400 mt-1">Crie e gerencie múltiplas campanhas, fichas e links do OBS.</p>
+                    </div>
+                </button>
+
+                <button onclick="enterAsPlayer()" class="group bg-slatepanel/90 hover:bg-slate-800/90 psychedelic-border rounded-2xl p-6 text-left flex flex-col gap-3 transition hover:-translate-y-0.5">
+                    <div class="w-11 h-11 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 flex items-center justify-center group-hover:scale-105 transition">
+                        <i data-lucide="user" class="w-5 h-5 text-fuchsia-300"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-white">Acesso do Jogador</h2>
+                        <p class="text-xs text-slate-400 mt-1">Sua biblioteca livre de personagens. Decida em qual campanha jogar.</p>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Barra Opcional: Sala / OBS -->
+            <div class="w-full max-w-md bg-slatepanel/80 border border-slateborder rounded-2xl p-3 flex items-center gap-2">
+                <input id="landing-room-input" type="text" placeholder="Código da sala (opcional)" maxlength="20"
+                    class="flex-1 bg-slate-900/80 border border-slateborder rounded-xl px-3 py-2 text-xs font-bold text-cyan-300 uppercase focus:outline-none focus:border-cyan-400">
+                <button onclick="openLandingRoomOverlay()" class="px-3.5 py-2 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/45 border border-cyan-400/40 text-xs font-bold text-cyan-200 transition flex items-center gap-1.5 whitespace-nowrap">
+                    <i data-lucide="tv" class="w-3.5 h-3.5"></i>
+                    Overlay OBS
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Login / Conta -->
+    <div id="login-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-slatepanel psychedelic-border rounded-2xl p-6 flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/40 flex items-center justify-center">
+                        <i data-lucide="user-circle" class="w-5 h-5 text-fuchsia-300"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-white">Entrar / Perfil</h3>
+                        <p class="text-[11px] text-slate-400">Lembra seus personagens e campanhas.</p>
+                    </div>
+                </div>
+                <button onclick="closeLoginModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form onsubmit="handleLoginSubmit(event)" class="flex flex-col gap-3">
+                <div>
+                    <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Nome de Usuário</label>
+                    <input id="login-username" type="text" required placeholder="Ex: alex"
+                        class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-fuchsia-400">
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 text-white font-bold text-sm transition">
+                    Entrar no Perfil
+                </button>
+            </form>
+            <div id="saved-accounts-section" class="hidden flex-col gap-2 pt-2 border-t border-slateborder">
+                <span class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Contas salvas neste navegador:</span>
+                <div id="saved-accounts-list" class="flex flex-wrap gap-1.5"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- VISUALIZAÇÃO 0.5: ÁREA DO MESTRE (GALERIA DE CAMPANHAS)   -->
+    <!-- ========================================================= -->
+    <div id="master-hub-view" class="hidden min-h-screen w-full flex-col p-4 sm:p-6 psychedelic-bg">
+        <div class="w-full max-w-6xl mx-auto flex flex-col gap-5">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <button onclick="goToLanding()" class="p-2.5 rounded-xl bg-slatepanel/90 border border-slateborder hover:border-fuchsia-400/60 text-slate-300 hover:text-white transition" title="Voltar à página inicial">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    </button>
+                    <div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">Minhas Campanhas</h2>
+                        <p class="text-xs text-slate-400">Gerencie suas mesas simultâneas e links do OBS.</p>
+                    </div>
+                </div>
+                <button onclick="openCreateCampaignModal()"
+                    class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:from-indigo-500 hover:to-fuchsia-500 text-xs sm:text-sm font-bold text-white transition shadow-lg shadow-indigo-600/25 flex items-center gap-2 whitespace-nowrap">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Criar Campanha</span>
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input id="master-hub-search" type="text" oninput="renderMasterHub()" placeholder="Buscar por nome ou código da campanha..."
+                        class="w-full bg-slatepanel/90 border border-slateborder rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-fuchsia-400">
+                </div>
+                <div class="px-4 py-2.5 rounded-xl bg-slatepanel/90 border border-slateborder text-xs font-bold text-slate-300 flex items-center justify-center gap-2 whitespace-nowrap">
+                    <i data-lucide="map" class="w-4 h-4 text-indigo-400"></i>
+                    <span id="master-hub-count">0 campanhas</span>
+                </div>
+            </div>
+
+            <div id="master-hub-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <!-- Preenchido via JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Criar Campanha (Mestre) -->
+    <div id="create-campaign-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm items-center justify-center p-4">
+        <div class="w-full max-w-md bg-slatepanel psychedelic-border rounded-2xl p-6 flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-white">Criar Nova Campanha</h3>
+                <button onclick="closeCreateCampaignModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form onsubmit="handleMasterCreateCampaign(event)" class="flex flex-col gap-3">
+                <div>
+                    <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Nome da Campanha</label>
+                    <input id="mc-name" type="text" required placeholder="Ex: Sinais do Outro Lado"
+                        class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-400">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Código (Opcional)</label>
+                        <input id="mc-code" type="text" maxlength="20" placeholder="Auto"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2 text-xs font-bold text-indigo-300 uppercase focus:outline-none focus:border-indigo-400">
+                    </div>
+                    <div>
+                        <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Cor</label>
+                        <input id="mc-color" type="color" value="#818cf8"
+                            class="w-full h-[36px] bg-slate-900 border border-slateborder rounded-xl p-1 cursor-pointer">
+                    </div>
+                </div>
+                <div>
+                    <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">URL da Capa (Opcional)</label>
+                    <input id="mc-cover" type="url" placeholder="https://..."
+                        class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
+                </div>
+                <button type="submit" class="w-full mt-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:from-indigo-500 hover:to-fuchsia-500 text-white font-bold text-sm transition">
+                    Salvar Campanha
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Ações da Campanha (Mestre) -->
+    <div id="campaign-action-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm items-center justify-center p-4">
+        <div class="w-full max-w-md bg-slatepanel psychedelic-border rounded-2xl p-6 flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span id="camp-am-dot" class="w-4 h-4 rounded-full shrink-0"></span>
+                    <div class="min-w-0">
+                        <h3 id="camp-am-name" class="text-base font-bold text-white truncate">Campanha</h3>
+                        <p id="camp-am-code" class="text-[11px] text-indigo-300 font-bold"></p>
+                    </div>
+                </div>
+                <button onclick="closeCampaignActionModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="flex flex-col gap-2">
+                <button onclick="confirmOpenCampaign()" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition flex items-center justify-center gap-2">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                    Abrir Painel da Campanha
+                </button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="openSelectedCampaignOverlay()" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="tv" class="w-3.5 h-3.5 text-cyan-400"></i>
+                        Abrir OBS
+                    </button>
+                    <button onclick="copySelectedCampaignOverlay()" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="copy" class="w-3.5 h-3.5 text-fuchsia-400"></i>
+                        Copiar Link OBS
+                    </button>
+                </div>
+            </div>
+            <button onclick="deleteSelectedCampaign()" class="w-full py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-[11px] font-bold text-red-400 transition">
+                Excluir Campanha
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- VISUALIZAÇÃO 1: ÁREA DO JOGADOR (GALERIA / HUB)           -->
+    <!-- ========================================================= -->
+    <div id="player-create-view" class="hidden min-h-screen w-full flex-col p-4 sm:p-6 psychedelic-bg">
+        <div class="w-full max-w-6xl mx-auto flex flex-col gap-5">
+            <!-- Topo -->
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <button onclick="goToLanding()" class="p-2.5 rounded-xl bg-slatepanel/90 border border-slateborder hover:border-fuchsia-400/60 text-slate-300 hover:text-white transition" title="Voltar à página inicial">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    </button>
+                    <div>
+                        <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">Área do Jogador</h2>
+                        <p class="text-xs text-slate-400">Suas fichas livres e aventuras em um só lugar.</p>
+                    </div>
+                </div>
+                <button onclick="openCreateCharModal()"
+                    class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-xs sm:text-sm font-bold text-white transition shadow-lg shadow-fuchsia-600/25 flex items-center gap-2 whitespace-nowrap">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Criar Personagem</span>
+                </button>
+            </div>
+
+            <!-- Abas: Personagens e Aventuras -->
+            <div class="grid grid-cols-2 gap-2 bg-slatepanel/80 border border-slateborder rounded-2xl p-1.5">
+                <button id="hub-tab-characters" onclick="switchHubTab('characters')"
+                    class="py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition bg-gradient-to-r from-fuchsia-600 to-rose-600 text-white shadow-lg shadow-fuchsia-600/25">
+                    <i data-lucide="users" class="w-4 h-4"></i>
+                    Personagens
+                </button>
+                <button id="hub-tab-adventures" onclick="switchHubTab('adventures')"
+                    class="py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition text-slate-400 hover:text-white">
+                    <i data-lucide="swords" class="w-4 h-4"></i>
+                    Aventuras
+                </button>
+            </div>
+
+            <!-- Barra de Busca e Contador -->
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input id="hub-search-input" type="text" oninput="renderPlayerHub()" placeholder="Buscar pelo nome do personagem ou aventura..."
+                        class="w-full bg-slatepanel/90 border border-slateborder rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-fuchsia-400">
+                </div>
+                <div class="px-4 py-2.5 rounded-xl bg-slatepanel/90 border border-slateborder text-xs font-bold text-slate-300 flex items-center justify-center gap-2 whitespace-nowrap">
+                    <i data-lucide="user" class="w-4 h-4 text-fuchsia-400"></i>
+                    <span id="hub-count-badge">0 personagens</span>
+                </div>
+            </div>
+
+            <!-- Grid de Personagens -->
+            <div id="hub-panel-characters" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <!-- Preenchido via JS -->
+            </div>
+
+            <!-- Grid de Aventuras -->
+            <div id="hub-panel-adventures" class="hidden grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- Preenchido via JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Criar Ficha de Personagem (Jogador) -->
+    <div id="create-char-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm items-center justify-center p-4">
+        <div class="w-full max-w-md bg-slatepanel psychedelic-border rounded-2xl p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/40 flex items-center justify-center">
+                        <i data-lucide="file-plus-2" class="w-4 h-4 text-fuchsia-300"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-white">Criar Ficha de Personagem</h3>
+                        <p class="text-[11px] text-slate-400">Salva sem aventura vinculada por padrão.</p>
+                    </div>
+                </div>
+                <button onclick="closeCreateCharModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handlePlayerCreateCharacter(event)" class="flex flex-col gap-3">
+                <div>
+                    <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Nome do Personagem</label>
+                    <input id="pc-name" type="text" required placeholder="Ex: Kaelen Vance"
+                        class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-fuchsia-400">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Arquétipo / Origem</label>
+                        <input id="pc-role" type="text" placeholder="Ex: Investigador"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-400">
+                    </div>
+                    <div>
+                        <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">Cor de Destaque</label>
+                        <input id="pc-color" type="color" value="#e879f9"
+                            class="w-full h-[38px] bg-slate-900 border border-slateborder rounded-xl p-1 cursor-pointer">
+                    </div>
+                </div>
+                <div>
+                    <label class="text-[11px] uppercase tracking-wider font-bold text-slate-400 block mb-1">URL da Imagem / Retrato (Opcional)</label>
+                    <input id="pc-avatar" type="url" placeholder="https://..."
+                        class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-fuchsia-400">
+                </div>
+                <div class="grid grid-cols-3 gap-2 pt-1">
+                    <div>
+                        <label class="text-[10px] uppercase tracking-wider font-bold text-orange-400 block mb-1">Corpo</label>
+                        <input id="pc-corpo" type="number" min="0" max="20" value="2"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-2 py-2 text-sm font-bold text-center text-white focus:outline-none focus:border-orange-500">
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase tracking-wider font-bold text-sky-400 block mb-1">Mente</label>
+                        <input id="pc-mente" type="number" min="0" max="20" value="2"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-2 py-2 text-sm font-bold text-center text-white focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase tracking-wider font-bold text-violet-400 block mb-1">Alma</label>
+                        <input id="pc-alma" type="number" min="0" max="20" value="2"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-2 py-2 text-sm font-bold text-center text-white focus:outline-none focus:border-violet-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-[10px] uppercase tracking-wider font-bold text-emerald-400 block mb-1">Vida Máxima</label>
+                        <input id="pc-hp" type="number" min="1" max="999" value="100"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-2 py-2 text-sm font-bold text-center text-white focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="text-[10px] uppercase tracking-wider font-bold text-purple-400 block mb-1">Tensão Máxima</label>
+                        <input id="pc-tension" type="number" min="1" max="999" value="10"
+                            class="w-full bg-slate-900 border border-slateborder rounded-xl px-2 py-2 text-sm font-bold text-center text-white focus:outline-none focus:border-purple-500">
+                    </div>
+                </div>
+                <button type="submit"
+                    class="w-full mt-1 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white font-bold text-sm transition shadow-lg shadow-fuchsia-600/20">
+                    Salvar Personagem
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Ações do Personagem Selecionado (Jogador) -->
+    <div id="char-action-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm items-center justify-center p-4">
+        <div class="w-full max-w-md bg-slatepanel psychedelic-border rounded-2xl p-6 flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span id="cam-color-dot" class="w-4 h-4 rounded-full shrink-0"></span>
+                    <div class="min-w-0">
+                        <h3 id="cam-char-name" class="text-base font-bold text-white truncate">Personagem</h3>
+                        <p id="cam-char-status" class="text-[11px] text-slate-400">Sem aventura vinculada</p>
+                    </div>
+                </div>
+                <button onclick="closeCharActionModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="flex flex-col gap-2">
+                <button onclick="confirmOpenCharacter(false)"
+                    class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition flex items-center justify-center gap-2">
+                    <i data-lucide="file-text" class="w-4 h-4 text-fuchsia-300"></i>
+                    Só Abrir Ficha (Sem Aventura)
+                </button>
+                <div class="pt-2 border-t border-slateborder flex flex-col gap-2">
+                    <label class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Ou vincular a uma campanha / sala:</label>
+                    <input id="cam-room-input" type="text" placeholder="Ex: CAMP-A1B2" maxlength="20"
+                        class="w-full bg-slate-900 border border-slateborder rounded-xl px-3.5 py-2 text-xs font-bold text-cyan-300 uppercase focus:outline-none focus:border-cyan-400">
+                    <button onclick="confirmOpenCharacter(true)"
+                        class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 text-xs font-bold text-white transition flex items-center justify-center gap-2">
+                        <i data-lucide="link-2" class="w-4 h-4"></i>
+                        Vincular e Jogar na Campanha
+                    </button>
+                </div>
+            </div>
+            <button onclick="deleteRosterCharacter()"
+                class="w-full py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-[11px] font-bold text-red-400 transition">
+                Excluir Personagem
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- VISUALIZAÇÃO 2: PAINEL (MESTRE OU JOGADOR)                -->
+    <!-- ========================================================= -->
+    <div id="control-view" class="hidden min-h-screen flex-col">
+        <!-- Cabeçalho Superior -->
+        <header class="sticky top-0 z-30 bg-slatepanel/90 backdrop-blur-md border-b border-slateborder px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <button onclick="goToLanding()" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="Voltar para Página Inicial">
+                    <i data-lucide="home" class="w-4 h-4"></i>
+                </button>
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-fuchsia-500 via-purple-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-fuchsia-500/30">
+                    <i data-lucide="dices" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 id="header-title" class="font-display text-base sm:text-lg font-bold tracking-widest uppercase psychedelic-text leading-tight">Paradoxo</h1>
+                    <p id="header-subtitle" class="text-[11px] text-purple-200/70">Painel do Mestre • Campanha</p>
+                </div>
+            </div>
+
+            <!-- Controle de Sala (Apenas Mestre vê tudo) -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div id="room-control-box" class="flex items-center gap-1.5 bg-slate-900/90 border border-slateborder rounded-xl px-2.5 py-1.5">
+                    <span class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Sala:</span>
+                    <input id="room-input" type="text" value="MESA-01" maxlength="20"
+                        class="bg-transparent text-xs font-bold text-indigo-400 w-20 uppercase focus:outline-none">
+                    <button onclick="applyRoomChange()" class="text-[10px] px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 font-semibold transition">
+                        Ir
+                    </button>
+                </div>
+
+                <div id="master-header-actions" class="flex items-center gap-2">
+                    <button onclick="copyOverlayUrl()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slateborder text-xs font-semibold text-slate-200 transition flex items-center gap-1.5">
+                        <i data-lucide="copy" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        <span class="hidden sm:inline">Copiar Overlay</span>
+                    </button>
+                    <button onclick="openOverlayMode()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition flex items-center gap-1.5 shadow-lg shadow-indigo-600/20">
+                        <i data-lucide="tv" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Abrir OBS</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Conteúdo Principal -->
+        <main class="flex-1 w-full max-w-[1440px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Coluna Esquerda: Lista de Personagens (Oculta no modo Jogador) -->
+            <aside id="sidebar-characters" class="lg:col-span-3 bg-slatepanel border border-slateborder rounded-2xl p-4 flex flex-col gap-3 h-fit">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs uppercase tracking-wider font-bold text-slate-400 flex items-center gap-2">
+                        <i data-lucide="users" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        Personagens da Campanha
+                    </h2>
+                    <button onclick="createNewCharacter()" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold transition flex items-center gap-1">
+                        <i data-lucide="plus" class="w-3 h-3"></i>
+                        Novo
+                    </button>
+                </div>
+
+                <div id="characters-list" class="flex flex-col gap-2 max-h-[65vh] overflow-y-auto pr-1">
+                    <!-- Renderizado via JS -->
+                </div>
+            </aside>
+
+            <!-- Coluna Central: Ficha do Personagem Selecionado -->
+            <section id="main-sheet-section" class="lg:col-span-6 flex flex-col gap-4">
+                <div id="sheet-empty-state" class="hidden bg-slatepanel border border-slateborder rounded-2xl p-10 text-center flex-col items-center gap-3">
+                    <i data-lucide="ghost" class="w-10 h-10 text-slate-600"></i>
+                    <h3 class="text-base font-bold text-slate-300">Nenhuma ficha nesta campanha ainda</h3>
+                    <p class="text-xs text-slate-500 max-w-sm">Crie uma ficha agora como Mestre ou compartilhe o código da sala para que seus jogadores criem as próprias fichas.</p>
+                    <button onclick="createNewCharacter()" class="mt-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition">
+                        + Criar Primeira Ficha
+                    </button>
+                </div>
+
+                <div id="sheet-editor" class="hidden flex-col gap-4">
+                    <!-- Cabeçalho da Ficha -->
+                    <div class="bg-slatepanel border border-slateborder rounded-2xl p-4 flex flex-col gap-4">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="flex items-center gap-3 flex-1 min-w-[200px]">
+                                <input id="char-color-input" type="color" onchange="updateCharField('color', this.value)"
+                                    class="w-10 h-10 rounded-xl bg-transparent border-0 cursor-pointer shrink-0">
+                                <div class="flex-1">
+                                    <input id="char-name-input" type="text" oninput="updateCharField('name', this.value)"
+                                        class="w-full bg-transparent text-xl font-bold text-white focus:outline-none focus:bg-slate-900/60 rounded px-1 -ml-1">
+                                    <input id="char-role-input" type="text" oninput="updateCharField('role', this.value)" placeholder="Arquétipo / Origem"
+                                        class="w-full bg-transparent text-xs text-slate-400 focus:outline-none focus:bg-slate-900/60 rounded px-1 -ml-1 mt-0.5">
+                                </div>
+                            </div>
+
+                            <!-- Ações da Ficha (Ocultas para Jogador quando necessário) -->
+                            <div id="sheet-master-actions" class="flex flex-wrap items-center gap-1.5">
+                                <button onclick="copyPlayerLink()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition flex items-center gap-1" title="Copiar link exclusivo para o jogador">
+                                    <i data-lucide="user" class="w-3.5 h-3.5"></i>
+                                    Link Jogador
+                                </button>
+                                <button onclick="copyCharOverlayUrl()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-[11px] font-semibold transition flex items-center gap-1" title="Copiar overlay individual para o OBS">
+                                    <i data-lucide="tv" class="w-3.5 h-3.5"></i>
+                                    Overlay OBS
+                                </button>
+                                <button onclick="toggleCharVisibility()" id="btn-toggle-visibility" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="Exibir/Ocultar no Overlay Geral">
+                                    <i data-lucide="eye" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteActiveCharacter()" class="p-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/30 text-red-400 transition" title="Excluir Ficha">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Barras: Vida e Tensão -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <!-- Vida -->
+                            <div class="bg-slate-900/70 border border-slateborder rounded-xl p-3 flex flex-col gap-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                                        <i data-lucide="heart" class="w-3.5 h-3.5"></i> Vida
+                                    </span>
+                                    <div class="flex items-center gap-1 text-xs font-bold">
+                                        <input id="hp-curr" type="number" onchange="updateCharNumber('hp', this.value)" class="w-12 bg-slate-800 rounded px-1.5 py-0.5 text-center text-white focus:outline-none">
+                                        <span class="text-slate-500">/</span>
+                                        <input id="hp-max" type="number" onchange="updateCharNumber('hpMax', this.value)" class="w-12 bg-slate-800 rounded px-1.5 py-0.5 text-center text-slate-300 focus:outline-none">
+                                    </div>
+                                </div>
+                                <div class="h-2.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                                    <div id="hp-bar-fill" class="h-full bg-gradient-to-r from-emerald-500 to-green-400 bar-transition" style="width: 100%"></div>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <button onclick="stepStat('hp', -5)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold">-5</button>
+                                    <button onclick="stepStat('hp', -1)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold">-1</button>
+                                    <button onclick="stepStat('hp', 1)" class="flex-1 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-bold">+1</button>
+                                    <button onclick="stepStat('hp', 5)" class="flex-1 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-bold">+5</button>
+                                </div>
+                            </div>
+
+                            <!-- Tensão -->
+                            <div class="bg-slate-900/70 border border-slateborder rounded-xl p-3 flex flex-col gap-2">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
+                                        <i data-lucide="zap" class="w-3.5 h-3.5"></i> Tensão
+                                    </span>
+                                    <div class="flex items-center gap-1 text-xs font-bold">
+                                        <input id="tension-curr" type="number" onchange="updateCharNumber('tension', this.value)" class="w-12 bg-slate-800 rounded px-1.5 py-0.5 text-center text-white focus:outline-none">
+                                        <span class="text-slate-500">/</span>
+                                        <input id="tension-max" type="number" onchange="updateCharNumber('tensionMax', this.value)" class="w-12 bg-slate-800 rounded px-1.5 py-0.5 text-center text-slate-300 focus:outline-none">
+                                    </div>
+                                </div>
+                                <div class="h-2.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                                    <div id="tension-bar-fill" class="h-full bg-gradient-to-r from-purple-500 to-fuchsia-400 bar-transition" style="width: 50%"></div>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <button onclick="stepStat('tension', -2)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold">-2</button>
+                                    <button onclick="stepStat('tension', -1)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold">-1</button>
+                                    <button onclick="stepStat('tension', 1)" class="flex-1 py-1 rounded bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 text-[11px] font-bold">+1</button>
+                                    <button onclick="stepStat('tension', 2)" class="flex-1 py-1 rounded bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 text-[11px] font-bold">+2</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Atributos: Corpo, Mente e Alma -->
+                        <div class="grid grid-cols-3 gap-3">
+                            <!-- Corpo -->
+                            <div class="bg-slate-900/70 border border-slateborder rounded-xl p-3 flex flex-col items-center gap-2">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-orange-400">Corpo</span>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="stepAttr('corpo', -1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                                    <span id="attr-corpo" class="text-2xl font-extrabold text-white w-7 text-center">2</span>
+                                    <button onclick="stepAttr('corpo', 1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+                                </div>
+                                <button onclick="rollAttribute('corpo', 'Corpo')" class="w-full py-1.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/30 border border-orange-500/30 text-orange-300 text-[11px] font-bold transition flex items-center justify-center gap-1">
+                                    <i data-lucide="dices" class="w-3 h-3"></i> Rolar
+                                </button>
+                            </div>
+
+                            <!-- Mente -->
+                            <div class="bg-slate-900/70 border border-slateborder rounded-xl p-3 flex flex-col items-center gap-2">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Mente</span>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="stepAttr('mente', -1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                                    <span id="attr-mente" class="text-2xl font-extrabold text-white w-7 text-center">2</span>
+                                    <button onclick="stepAttr('mente', 1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+                                </div>
+                                <button onclick="rollAttribute('mente', 'Mente')" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/30 text-sky-300 text-[11px] font-bold transition flex items-center justify-center gap-1">
+                                    <i data-lucide="dices" class="w-3 h-3"></i> Rolar
+                                </button>
+                            </div>
+
+                            <!-- Alma -->
+                            <div class="bg-slate-900/70 border border-slateborder rounded-xl p-3 flex flex-col items-center gap-2">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-violet-400">Alma</span>
+                                <div class="flex items-center gap-2">
+                                    <button onclick="stepAttr('alma', -1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                                    <span id="attr-alma" class="text-2xl font-extrabold text-white w-7 text-center">2</span>
+                                    <button onclick="stepAttr('alma', 1)" class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+                                </div>
+                                <button onclick="rollAttribute('alma', 'Alma')" class="w-full py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/30 border border-violet-500/30 text-violet-300 text-[11px] font-bold transition flex items-center justify-center gap-1">
+                                    <i data-lucide="dices" class="w-3 h-3"></i> Rolar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ÁREA PRIVADA: INVENTÁRIO E ANOTAÇÕES (NÃO VÃO PARA O OBS) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="bg-slatepanel border border-slateborder rounded-2xl p-4 flex flex-col gap-2">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-xs uppercase tracking-wider font-bold text-amber-400 flex items-center gap-1.5">
+                                    <i data-lucide="backpack" class="w-3.5 h-3.5"></i> Inventário
+                                </h3>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium">Privado (Fora do OBS)</span>
+                            </div>
+                            <textarea id="char-inventory" oninput="updateCharField('inventory', this.value)" rows="5"
+                                placeholder="- Lanterna tática&#10;- Diário antigo&#10;- Kit de primeiros socorros..."
+                                class="w-full bg-slate-900/70 border border-slateborder rounded-xl p-3 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-amber-500/60 resize-y"></textarea>
+                        </div>
+
+                        <div class="bg-slatepanel border border-slateborder rounded-2xl p-4 flex flex-col gap-2">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-xs uppercase tracking-wider font-bold text-indigo-400 flex items-center gap-1.5">
+                                    <i data-lucide="notebook-pen" class="w-3.5 h-3.5"></i> Anotações
+                                </h3>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium">Privado (Fora do OBS)</span>
+                            </div>
+                            <textarea id="char-notes" oninput="updateCharField('notes', this.value)" rows="5"
+                                placeholder="Pistas, segredos, objetivos e lembretes da sessão..."
+                                class="w-full bg-slate-900/70 border border-slateborder rounded-xl p-3 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500/60 resize-y"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Coluna Direita: Rolador de Sucessos (Explosão no Crítico) & Histórico -->
+            <aside class="lg:col-span-3 flex flex-col gap-4">
+                <div class="bg-slatepanel border border-slateborder rounded-2xl p-4 flex flex-col gap-3">
+                    <h2 class="text-xs uppercase tracking-wider font-bold text-slate-400 flex items-center gap-2">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+                        Rolador de Sucessos
+                    </h2>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[10px] uppercase font-bold text-slate-500 block mb-1">Dado</label>
+                            <select id="roll-die-type" class="w-full bg-slate-900 border border-slateborder rounded-lg px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none">
+                                <option value="6" selected>d6 (Padrão)</option>
+                                <option value="8">d8</option>
+                                <option value="10">d10</option>
+                                <option value="12">d12</option>
+                                <option value="20">d20</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] uppercase font-bold text-slate-500 block mb-1">Sucesso (≥)</label>
+                            <input id="roll-target" type="number" min="1" max="20" value="4"
+                                class="w-full bg-slate-900 border border-slateborder rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-center focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 items-end">
+                        <div>
+                            <label class="text-[10px] uppercase font-bold text-slate-500 block mb-1">Crítico (Explode)</label>
+                            <input id="roll-crit-val" type="number" min="2" max="20" value="6"
+                                class="w-full bg-slate-900 border border-slateborder rounded-lg px-2.5 py-1.5 text-xs font-bold text-amber-300 text-center focus:outline-none">
+                        </div>
+                        <label class="flex items-center gap-2 bg-slate-900 border border-slateborder rounded-lg px-2.5 py-1.5 cursor-pointer h-[32px]">
+                            <input id="roll-explode-crit" type="checkbox" checked class="accent-amber-400">
+                            <span class="text-[10px] font-bold text-amber-300">Explodir 6</span>
+                        </label>
+                    </div>
+
+                    <div class="flex items-center justify-between bg-slate-900/80 border border-slateborder rounded-lg px-2.5 py-1.5">
+                        <span class="text-[10px] uppercase font-bold text-slate-400">Dados Bônus</span>
+                        <div class="flex items-center gap-2">
+                            <button onclick="stepBonusDice(-1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">-</button>
+                            <span id="roll-bonus-display" class="text-xs font-extrabold text-indigo-300 w-6 text-center">0</span>
+                            <button onclick="stepBonusDice(1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold">+</button>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <input id="roll-free-count" type="number" min="1" max="20" value="3"
+                            class="w-16 bg-slate-900 border border-slateborder rounded-xl px-2 py-2 text-xs font-bold text-center text-white focus:outline-none">
+                        <button onclick="rollFreePool()"
+                            class="flex-1 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:from-indigo-500 hover:to-fuchsia-500 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/20">
+                            <i data-lucide="dices" class="w-3.5 h-3.5"></i>
+                            Rolar Parada
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-slatepanel border border-slateborder rounded-2xl p-4 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs uppercase tracking-wider font-bold text-slate-400">Histórico</h2>
+                        <button onclick="clearHistory()" class="text-[10px] text-slate-500 hover:text-red-400 transition">Limpar</button>
+                    </div>
+                    <div id="roll-history" class="flex flex-col gap-2 max-h-[380px] overflow-y-auto pr-1"></div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- VISUALIZAÇÃO 3: OVERLAY OBS (SEM INVENTÁRIO/ANOTAÇÕES)    -->
+    <!-- ========================================================= -->
+    <div id="overlay-view" class="hidden min-h-screen w-full relative overflow-hidden p-4">
+        <!-- Controles discretos no canto (aparecem ao passar o mouse) -->
+        <div class="fixed top-2 right-2 z-50 flex items-center gap-1.5 opacity-20 hover:opacity-100 transition-opacity bg-slate-900/90 border border-slate-700 rounded-xl p-1.5 backdrop-blur-md">
+            <button onclick="setOverlayBg('transparent')" class="px-2 py-1 rounded text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-white">Transp.</button>
+            <button onclick="setOverlayBg('chroma')" class="px-2 py-1 rounded text-[10px] font-bold bg-green-600 hover:bg-green-500 text-white">Verde</button>
+            <button onclick="setOverlayBg('black')" class="px-2 py-1 rounded text-[10px] font-bold bg-black border border-slate-600 text-white">Preto</button>
+        </div>
+
+        <!-- Cards de Personagens no Overlay -->
+        <div id="overlay-cards" class="flex flex-wrap gap-3 items-start"></div>
+
+        <!-- Pop-up Animado de Rolagem no OBS -->
+        <div id="overlay-roll-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 pointer-events-none"></div>
+    </div>
+
+    <script>
+        // =========================================================
+        // CONFIGURAÇÃO DE ESTADO E SINCRONIZAÇÃO
+        // =========================================================
+        const urlParams = new URLSearchParams(window.location.search);
+        const modeParam = urlParams.get('mode') || 'landing'; // 'landing' | 'master' | 'player' | 'overlay'
+        const initialRoom = (urlParams.get('room') || 'MESA-01').toUpperCase();
+        const targetCharId = urlParams.get('char') || null;
+
+        let currentMode = modeParam;
+        let currentRoom = initialRoom;
+        let activeCharId = targetCharId;
+        let bonusDice = 0;
+
+        // Estado em memória (sem fichas iniciais para não poluir novas campanhas nem o jogador)
+        let appState = {
+            room: currentRoom,
+            characters: [],
+            history: [],
+            lastRoll: null,
+            updatedAt: 0
+        };
+
+        const channel = ('BroadcastChannel' in window) ? new BroadcastChannel('rpg_studio_sync') : null;
+        const SESSION_USER_KEY = 'paradoxo_current_user';
+        const ACCOUNTS_INDEX_KEY = 'paradoxo_accounts_index';
+
+        function getCurrentUser() {
+            try {
+                return localStorage.getItem(SESSION_USER_KEY) || '';
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function setCurrentUser(username) {
+            const clean = (username || '').trim().toLowerCase();
+            try {
+                if (clean) localStorage.setItem(SESSION_USER_KEY, clean);
+                else localStorage.removeItem(SESSION_USER_KEY);
+            } catch (e) {}
+            updateUserBadge();
+        }
+
+        function getAccountsIndex() {
+            try {
+                const raw = localStorage.getItem(ACCOUNTS_INDEX_KEY);
+                const list = raw ? JSON.parse(raw) : [];
+                return Array.isArray(list) ? list : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function getUserScopedKey(baseKey) {
+            const user = getCurrentUser();
+            return user ? `${baseKey}_${user}` : baseKey;
+        }
+
+        function getCampaignsListKey() {
+            return getUserScopedKey('paradoxo_campaigns_index');
+        }
+
+        function getPlayerRosterKey() {
+            return getUserScopedKey('paradoxo_player_roster');
+        }
+
+        function updateUserBadge() {
+            const user = getCurrentUser();
+            const badge = document.getElementById('landing-user-badge');
+            const nameEl = document.getElementById('landing-user-name');
+            const loginBtn = document.getElementById('landing-login-btn');
+            if (!badge || !nameEl || !loginBtn) return;
+            if (user) {
+                nameEl.textContent = user;
+                badge.classList.remove('hidden');
+                badge.classList.add('flex');
+                loginBtn.classList.add('hidden');
+            } else {
+                badge.classList.add('hidden');
+                badge.classList.remove('flex');
+                loginBtn.classList.remove('hidden');
+            }
+        }
+
+        function openLoginModal() {
+            const m = document.getElementById('login-modal');
+            if (!m) return;
+            const accounts = getAccountsIndex();
+            const sec = document.getElementById('saved-accounts-section');
+            const list = document.getElementById('saved-accounts-list');
+            if (accounts.length > 0 && sec && list) {
+                sec.classList.remove('hidden');
+                sec.classList.add('flex');
+                list.innerHTML = accounts.map(acc => `
+                    <button type="button" onclick="quickLogin('${acc}')"
+                        class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-fuchsia-600/30 border border-slate-700 hover:border-fuchsia-400/60 text-xs font-semibold text-slate-200 transition">
+                        ${acc}
+                    </button>
+                `).join('');
+            } else if (sec) {
+                sec.classList.add('hidden');
+                sec.classList.remove('flex');
+            }
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeLoginModal() {
+            const m = document.getElementById('login-modal');
+            if (!m) return;
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function handleLoginSubmit(e) {
+            e.preventDefault();
+            const username = (document.getElementById('login-username')?.value || '').trim().toLowerCase();
+            if (!username) return;
+            const accounts = getAccountsIndex();
+            if (!accounts.includes(username)) {
+                accounts.unshift(username);
+                try {
+                    localStorage.setItem(ACCOUNTS_INDEX_KEY, JSON.stringify(accounts));
+                } catch (err) {}
+            }
+            setCurrentUser(username);
+            closeLoginModal();
+            notify(`Bem-vindo(a), ${username}! Seus personagens e campanhas foram carregados.`);
+            if (currentMode === 'player') renderPlayerHub();
+            else if (currentMode === 'master') renderControlView();
+        }
+
+        function quickLogin(username) {
+            setCurrentUser(username);
+            closeLoginModal();
+            notify(`Conectado como ${username}!`);
+            if (currentMode === 'player') renderPlayerHub();
+            else if (currentMode === 'master') renderControlView();
+        }
+
+        function logoutUser() {
+            setCurrentUser('');
+            notify('Você saiu da sua conta.');
+            if (currentMode === 'player') renderPlayerHub();
+            else if (currentMode === 'master') renderControlView();
+        }
+
+        function getPlayerRoster() {
+            try {
+                const raw = localStorage.getItem(getPlayerRosterKey());
+                const list = raw ? JSON.parse(raw) : [];
+                return Array.isArray(list) ? list : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function savePlayerRoster(list) {
+            try {
+                localStorage.setItem(getPlayerRosterKey(), JSON.stringify(list));
+            } catch (e) {}
+        }
+
+        function syncCharToRoster(char) {
+            if (!char) return;
+            const roster = getPlayerRoster();
+            const idx = roster.findIndex(c => c.id === char.id);
+            if (idx >= 0) {
+                roster[idx] = { ...char };
+                savePlayerRoster(roster);
+            }
+        }
+
+        function getCampaignsList() {
+            try {
+                const raw = localStorage.getItem(getCampaignsListKey());
+                const list = raw ? JSON.parse(raw) : [];
+                return Array.isArray(list) ? list : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function getCampaignsMetaKey() {
+            return getUserScopedKey('paradoxo_campaigns_meta');
+        }
+
+        function getCampaignsMeta() {
+            try {
+                const raw = localStorage.getItem(getCampaignsMetaKey());
+                const obj = raw ? JSON.parse(raw) : {};
+                return (obj && typeof obj === 'object') ? obj : {};
+            } catch (e) {
+                return {};
+            }
+        }
+
+        function saveCampaignMeta(code, meta) {
+            const all = getCampaignsMeta();
+            all[code.toUpperCase()] = { ...all[code.toUpperCase()], ...meta };
+            try {
+                localStorage.setItem(getCampaignsMetaKey(), JSON.stringify(all));
+            } catch (e) {}
+        }
+
+        function registerCampaign(room) {
+            const code = room.toUpperCase();
+            const list = getCampaignsList();
+            if (!list.includes(code)) {
+                list.unshift(code);
+                try {
+                    localStorage.setItem(getCampaignsListKey(), JSON.stringify(list));
+                } catch (e) {}
+            }
+        }
+
+        function removeCampaign(code, ev) {
+            if (ev) ev.stopPropagation();
+            const list = getCampaignsList().filter(c => c !== code);
+            try {
+                localStorage.setItem(getCampaignsListKey(), JSON.stringify(list));
+                localStorage.removeItem(getStorageKey(code));
+            } catch (e) {}
+            if (currentRoom === code) {
+                currentRoom = list[0] || 'MESA-01';
+                loadState(currentRoom);
+                activeCharId = appState.characters[0]?.id || null;
+            }
+            renderControlView();
+            notify(`Campanha "${code}" removida.`);
+        }
+
+        function getStorageKey(room) {
+            return `rpg_studio_room_${room.toUpperCase()}`;
+        }
+
+        function saveState(broadcastRoll = null) {
+            appState.updatedAt = Date.now();
+            if (broadcastRoll) {
+                appState.lastRoll = broadcastRoll;
+            }
+            try {
+                localStorage.setItem(getStorageKey(currentRoom), JSON.stringify(appState));
+            } catch (e) {
+                console.warn('Erro ao salvar no localStorage:', e);
+            }
+            if (channel) {
+                channel.postMessage({ type: 'SYNC_STATE', room: currentRoom, state: appState, roll: broadcastRoll });
+            }
+            if (typeof window._pushCloudState === 'function') {
+                window._pushCloudState(currentRoom, appState);
+            }
+        }
+
+        function loadState(room) {
+            currentRoom = room.toUpperCase();
+            registerCampaign(currentRoom);
+            try {
+                const raw = localStorage.getItem(getStorageKey(currentRoom));
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    appState = {
+                        room: currentRoom,
+                        characters: Array.isArray(parsed.characters) ? parsed.characters : [],
+                        history: Array.isArray(parsed.history) ? parsed.history : [],
+                        lastRoll: parsed.lastRoll || null,
+                        updatedAt: parsed.updatedAt || 0
+                    };
+                } else {
+                    // Campanha nova começa completamente vazia (sem fichas iniciais)
+                    appState = { room: currentRoom, characters: [], history: [], lastRoll: null, updatedAt: Date.now() };
+                }
+            } catch (e) {
+                appState = { room: currentRoom, characters: [], history: [], lastRoll: null, updatedAt: Date.now() };
+            }
+            if (typeof window.attachCloudRoom === 'function') {
+                window.attachCloudRoom(currentRoom);
+            }
+        }
+
+        window.onCloudStateReceived = (room, remoteState) => {
+            if (!remoteState || room !== currentRoom) return;
+            if ((remoteState.updatedAt || 0) <= (appState.updatedAt || 0)) return;
+            const isNewRoll = remoteState.lastRoll && (!appState.lastRoll || remoteState.lastRoll.id !== appState.lastRoll.id);
+            appState = {
+                room: currentRoom,
+                characters: Array.isArray(remoteState.characters) ? remoteState.characters : [],
+                history: Array.isArray(remoteState.history) ? remoteState.history : [],
+                lastRoll: remoteState.lastRoll || null,
+                updatedAt: remoteState.updatedAt || Date.now()
+            };
+            try {
+                localStorage.setItem(getStorageKey(currentRoom), JSON.stringify(appState));
+            } catch (e) {}
+            if (currentMode === 'overlay') {
+                renderOverlay();
+                if (isNewRoll && (!targetCharId || remoteState.lastRoll.charId === targetCharId)) {
+                    showOverlayRollToast(remoteState.lastRoll);
+                }
+            } else if (currentMode === 'master' || currentMode === 'player') {
+                renderControlView();
+            }
+        };
+
+        if (channel) {
+            channel.onmessage = (event) => {
+                const msg = event.data;
+                if (!msg || msg.room !== currentRoom) return;
+                if (msg.type === 'SYNC_STATE') {
+                    appState = msg.state;
+                    if (currentMode === 'overlay') {
+                        renderOverlay();
+                        if (msg.roll && (!targetCharId || msg.roll.charId === targetCharId)) {
+                            showOverlayRollToast(msg.roll);
+                        }
+                    } else if (currentMode === 'master' || currentMode === 'player') {
+                        renderControlView();
+                    }
+                }
+            };
+        }
+
+        window.addEventListener('storage', (e) => {
+            if (e.key === getStorageKey(currentRoom) && e.newValue) {
+                try {
+                    const newState = JSON.parse(e.newValue);
+                    const isNewRoll = newState.lastRoll && (!appState.lastRoll || newState.lastRoll.id !== appState.lastRoll.id);
+                    appState = newState;
+                    if (currentMode === 'overlay') {
+                        renderOverlay();
+                        if (isNewRoll && (!targetCharId || newState.lastRoll.charId === targetCharId)) {
+                            showOverlayRollToast(newState.lastRoll);
+                        }
+                    } else if (currentMode === 'master' || currentMode === 'player') {
+                        renderControlView();
+                    }
+                } catch (err) {}
+            }
+        });
+
+        // =========================================================
+        // UTILITÁRIOS E NOTIFICAÇÃO
+        // =========================================================
+        function notify(text) {
+            const box = document.getElementById('app-notification');
+            const label = document.getElementById('app-notification-text');
+            if (!box || !label) return;
+            label.textContent = text;
+            box.classList.remove('hidden');
+            box.classList.add('flex');
+            clearTimeout(window._notifTimer);
+            window._notifTimer = setTimeout(() => {
+                box.classList.add('hidden');
+                box.classList.remove('flex');
+            }, 3000);
+        }
+
+        function copyText(text, successMsg) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                notify(successMsg);
+            } catch (e) {
+                notify('Não foi possível copiar o link.');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function generateId() {
+            return 'c_' + Math.random().toString(36).substring(2, 9);
+        }
+
+        function safeReplaceState(url) {
+            try {
+                if (window.location.protocol !== 'blob:' && window.history && typeof window.history.replaceState === 'function') {
+                    window.history.replaceState(null, '', url);
+                }
+            } catch (e) {}
+        }
+
+        function hideAllViews() {
+            ['landing-view', 'master-hub-view', 'player-create-view', 'control-view', 'overlay-view'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.classList.add('hidden');
+                    el.classList.remove('flex');
+                }
+            });
+        }
+
+        function goToLanding() {
+            currentMode = 'landing';
+            hideAllViews();
+            const lv = document.getElementById('landing-view');
+            if (lv) {
+                lv.classList.remove('hidden');
+                lv.classList.add('flex');
+            }
+            updateUserBadge();
+            safeReplaceState('?mode=landing');
+            lucide.createIcons();
+        }
+        let selectedMasterCampaignCode = null;
+
+        function enterAsMaster() {
+            currentMode = 'master';
+            openMasterHub();
+        }
+
+        function openMasterHub() {
+            hideAllViews();
+            const mh = document.getElementById('master-hub-view');
+            if (mh) {
+                mh.classList.remove('hidden');
+                mh.classList.add('flex');
+            }
+            safeReplaceState(`?mode=master`);
+            renderMasterHub();
+            lucide.createIcons();
+        }
+
+        function renderMasterHub() {
+            const grid = document.getElementById('master-hub-grid');
+            if (!grid) return;
+            const query = (document.getElementById('master-hub-search')?.value || '').trim().toLowerCase();
+            const codes = getCampaignsList();
+            const meta = getCampaignsMeta();
+            const items = codes.map(code => {
+                const m = meta[code] || {};
+                return { code, name: m.name || code, color: m.color || '#818cf8', cover: m.cover || '' };
+            }).filter(item =>
+                item.name.toLowerCase().includes(query) || item.code.toLowerCase().includes(query)
+            );
+            const countEl = document.getElementById('master-hub-count');
+            if (countEl) countEl.textContent = `${codes.length} ${codes.length === 1 ? 'campanha' : 'campanhas'}`;
+
+            const createCard = `
+                <button onclick="openCreateCampaignModal()"
+                    class="group aspect-[3/4] rounded-2xl bg-slatepanel/60 hover:bg-indigo-950/30 border-2 border-dashed border-slateborder hover:border-fuchsia-400/70 transition flex flex-col items-center justify-center gap-3 p-4">
+                    <div class="w-12 h-12 rounded-full bg-slate-800/90 group-hover:bg-indigo-600/30 border border-slate-700 group-hover:border-fuchsia-400/60 flex items-center justify-center transition">
+                        <i data-lucide="plus" class="w-6 h-6 text-slate-300 group-hover:text-white"></i>
+                    </div>
+                    <span class="text-xs font-bold text-slate-300 group-hover:text-white text-center">Criar nova campanha</span>
+                </button>
+            `;
+
+            const campCards = items.map(c => {
+                const bgStyle = c.cover
+                    ? `background-image: linear-gradient(to top, rgba(11,14,20,0.96) 10%, rgba(11,14,20,0.2) 60%), url('${c.cover}'); background-size: cover; background-position: center;`
+                    : `background: linear-gradient(155deg, ${c.color}33, #0b0e14 85%);`;
+                return `
+                    <button onclick="openCampaignActionModal('${c.code}')"
+                        class="group aspect-[3/4] rounded-2xl border border-slateborder hover:border-fuchsia-400/70 transition overflow-hidden relative flex flex-col justify-end text-left p-3.5 shadow-xl"
+                        style="${bgStyle}">
+                        ${!c.cover ? `<div class="absolute inset-0 flex items-center justify-center opacity-20 group-hover:opacity-35 transition"><i data-lucide="map" class="w-20 h-20 text-white"></i></div>` : ''}
+                        <div class="relative z-10 flex flex-col gap-0.5">
+                            <span class="text-sm font-extrabold text-white truncate drop-shadow">${c.name}</span>
+                            <span class="text-[11px] font-bold text-indigo-300 truncate">${c.code}</span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+
+            grid.innerHTML = createCard + campCards;
+            lucide.createIcons();
+        }
+
+        function openCreateCampaignModal() {
+            const m = document.getElementById('create-campaign-modal');
+            if (!m) return;
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeCreateCampaignModal() {
+            const m = document.getElementById('create-campaign-modal');
+            if (!m) return;
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function handleMasterCreateCampaign(e) {
+            e.preventDefault();
+            const name = (document.getElementById('mc-name')?.value || '').trim() || 'Nova Campanha';
+            const rawCode = (document.getElementById('mc-code')?.value || '').trim().toUpperCase();
+            const code = rawCode || ('CAMP-' + Math.random().toString(36).substring(2, 6).toUpperCase());
+            const color = document.getElementById('mc-color')?.value || '#818cf8';
+            const cover = (document.getElementById('mc-cover')?.value || '').trim();
+            registerCampaign(code);
+            saveCampaignMeta(code, { name, color, cover });
+            closeCreateCampaignModal();
+            e.target.reset();
+            renderMasterHub();
+            notify(`Campanha "${name}" (${code}) criada!`);
+        }
+
+        function openCampaignActionModal(code) {
+            selectedMasterCampaignCode = code;
+            const m = (getCampaignsMeta())[code] || {};
+            document.getElementById('camp-am-dot').style.background = m.color || '#818cf8';
+            document.getElementById('camp-am-name').textContent = m.name || code;
+            document.getElementById('camp-am-code').textContent = code;
+            const modal = document.getElementById('campaign-action-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeCampaignActionModal() {
+            const modal = document.getElementById('campaign-action-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            selectedMasterCampaignCode = null;
+        }
+
+        function confirmOpenCampaign() {
+            if (!selectedMasterCampaignCode) return;
+            currentRoom = selectedMasterCampaignCode;
+            loadState(currentRoom);
+            activeCharId = appState.characters[0]?.id || null;
+            safeReplaceState(`?mode=master&room=${encodeURIComponent(currentRoom)}`);
+            closeCampaignActionModal();
+            showControlView();
+        }
+
+        function openSelectedCampaignOverlay() {
+            if (!selectedMasterCampaignCode) return;
+            window.open(buildUrl({ mode: 'overlay', room: selectedMasterCampaignCode, bg: 'transparent' }), '_blank');
+        }
+
+        function copySelectedCampaignOverlay() {
+            if (!selectedMasterCampaignCode) return;
+            copyText(buildUrl({ mode: 'overlay', room: selectedMasterCampaignCode, bg: 'transparent' }), `Link OBS da campanha ${selectedMasterCampaignCode} copiado!`);
+        }
+
+        function deleteSelectedCampaign() {
+            if (!selectedMasterCampaignCode) return;
+            const code = selectedMasterCampaignCode;
+            const list = getCampaignsList().filter(c => c !== code);
+            try {
+                localStorage.setItem(getCampaignsListKey(), JSON.stringify(list));
+                localStorage.removeItem(getStorageKey(code));
+            } catch (e) {}
+            const meta = getCampaignsMeta();
+            delete meta[code];
+            try {
+                localStorage.setItem(getCampaignsMetaKey(), JSON.stringify(meta));
+            } catch (e) {}
+            closeCampaignActionModal();
+            renderMasterHub();
+            notify(`Campanha "${code}" excluída.`);
+        }
+
+        function openLandingRoomOverlay() {
+            const roomVal = (document.getElementById('landing-room-input')?.value || '').trim().toUpperCase();
+            if (!roomVal) {
+                notify('Digite o código de uma sala para abrir o Overlay.');
+                return;
+            }
+            window.open(buildUrl({ mode: 'overlay', room: roomVal, bg: 'transparent' }), '_blank');
+        }
+
+        function playDiceSound(isCrit) {
+            try {
+                if (typeof Tone === 'undefined') return;
+                if (Tone.context && Tone.context.state !== 'running') {
+                    Tone.start().catch(() => {});
+                }
+                const synth = new Tone.Synth().toDestination();
+                synth.triggerAttackRelease(isCrit ? 'C6' : 'G4', '16n');
+            } catch (e) {}
+        }
+
+        function createCampaignFromMaster() {
+            const code = 'CAMP-' + Math.random().toString(36).substring(2, 6).toUpperCase();
+            currentRoom = code;
+            loadState(code);
+            activeCharId = null;
+            safeReplaceState(`?mode=master&room=${encodeURIComponent(currentRoom)}`);
+            document.getElementById('room-input').value = currentRoom;
+            document.getElementById('header-subtitle').textContent = `Painel do Mestre • Campanha ${currentRoom}`;
+            renderControlView();
+            notify(`Nova campanha "${code}" criada e aberta!`);
+        }
+
+        function switchCampaign(code) {
+            currentRoom = code.toUpperCase();
+            loadState(currentRoom);
+            activeCharId = appState.characters[0]?.id || null;
+            safeReplaceState(`?mode=master&room=${encodeURIComponent(currentRoom)}`);
+            document.getElementById('room-input').value = currentRoom;
+            document.getElementById('header-subtitle').textContent = `Painel do Mestre • Campanha ${currentRoom}`;
+            renderControlView();
+        }
+
+        function enterAsPlayer() {
+            currentMode = 'player';
+            currentRoom = '';
+            if (activeCharId && appState.characters.some(c => c.id === activeCharId)) {
+                showControlView();
+            } else {
+                openPlayerHub();
+            }
+        }
+
+        function openPlayerHub() {
+            hideAllViews();
+            const createView = document.getElementById('player-create-view');
+            createView.classList.remove('hidden');
+            createView.classList.add('flex');
+            switchHubTab('characters');
+            safeReplaceState(`?mode=player`);
+            lucide.createIcons();
+        }
+
+        let selectedHubCharId = null;
+
+        function switchHubTab(tab) {
+            const isChars = tab === 'characters';
+            const panelChars = document.getElementById('hub-panel-characters');
+            const panelAdv = document.getElementById('hub-panel-adventures');
+            if (panelChars) panelChars.classList.toggle('hidden', !isChars);
+            if (panelAdv) panelAdv.classList.toggle('hidden', isChars);
+
+            const tabChars = document.getElementById('hub-tab-characters');
+            const tabAdv = document.getElementById('hub-tab-adventures');
+            if (isChars) {
+                if (tabChars) tabChars.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition bg-gradient-to-r from-fuchsia-600 to-rose-600 text-white shadow-lg shadow-fuchsia-600/25';
+                if (tabAdv) tabAdv.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition text-slate-400 hover:text-white';
+                renderPlayerHub();
+            } else {
+                if (tabAdv) tabAdv.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-lg shadow-indigo-600/25';
+                if (tabChars) tabChars.className = 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition text-slate-400 hover:text-white';
+                renderAdventuresHub();
+            }
+            lucide.createIcons();
+        }
+
+        function openCreateCharModal() {
+            const m = document.getElementById('create-char-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeCreateCharModal() {
+            const m = document.getElementById('create-char-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function openCharActionModal(id) {
+            const roster = getPlayerRoster();
+            const char = roster.find(c => c.id === id);
+            if (!char) return;
+            selectedHubCharId = id;
+            document.getElementById('cam-color-dot').style.background = char.color || '#e879f9';
+            document.getElementById('cam-char-name').textContent = char.name;
+            document.getElementById('cam-char-status').textContent = char.lastRoom ? `Vinculado a: ${char.lastRoom}` : 'Sem aventura vinculada';
+            document.getElementById('cam-room-input').value = char.lastRoom || '';
+            const m = document.getElementById('char-action-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeCharActionModal() {
+            const m = document.getElementById('char-action-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+            selectedHubCharId = null;
+        }
+
+        function confirmOpenCharacter(linkRoom) {
+            if (!selectedHubCharId) return;
+            const roster = getPlayerRoster();
+            const rosterChar = roster.find(c => c.id === selectedHubCharId);
+            if (!rosterChar) return;
+
+            const roomInput = (document.getElementById('cam-room-input')?.value || '').trim().toUpperCase();
+            if (linkRoom && roomInput) {
+                currentRoom = roomInput;
+                rosterChar.lastRoom = roomInput;
+                savePlayerRoster(roster);
+                loadState(currentRoom);
+                const existingIdx = appState.characters.findIndex(c => c.id === rosterChar.id);
+                if (existingIdx >= 0) appState.characters[existingIdx] = { ...appState.characters[existingIdx], ...rosterChar };
+                else appState.characters.push({ ...rosterChar });
+                activeCharId = rosterChar.id;
+                saveState();
+                safeReplaceState(`?mode=player&room=${encodeURIComponent(currentRoom)}&char=${encodeURIComponent(rosterChar.id)}`);
+                notify(`"${rosterChar.name}" vinculado à aventura ${currentRoom}!`);
+            } else {
+                // Abre apenas a ficha sem vincular a nenhuma aventura
+                currentRoom = 'SEM-AVENTURA';
+                appState = { room: currentRoom, characters: [{ ...rosterChar }], history: [], lastRoll: null, updatedAt: Date.now() };
+                activeCharId = rosterChar.id;
+                safeReplaceState(`?mode=player&char=${encodeURIComponent(rosterChar.id)}`);
+                notify(`Abrindo "${rosterChar.name}" (sem aventura vinculada).`);
+            }
+            closeCharActionModal();
+            showControlView();
+        }
+
+        function deleteRosterCharacter() {
+            if (!selectedHubCharId) return;
+            const roster = getPlayerRoster().filter(c => c.id !== selectedHubCharId);
+            savePlayerRoster(roster);
+            closeCharActionModal();
+            renderPlayerHub();
+            notify('Personagem removido da sua biblioteca.');
+        }
+
+        function renderPlayerHub() {
+            const gridEl = document.getElementById('hub-panel-characters');
+            if (!gridEl) return;
+            const query = (document.getElementById('hub-search-input')?.value || '').trim().toLowerCase();
+            const roster = getPlayerRoster();
+            const filtered = roster.filter(c =>
+                (c.name || '').toLowerCase().includes(query) ||
+                (c.lastRoom || '').toLowerCase().includes(query)
+            );
+            const countEl = document.getElementById('hub-count-badge');
+            if (countEl) countEl.textContent = `${roster.length} ${roster.length === 1 ? 'personagem' : 'personagens'}`;
+
+            const createCard = `
+                <button onclick="openCreateCharModal()"
+                    class="group aspect-[3/4] rounded-2xl bg-slatepanel/60 hover:bg-fuchsia-950/30 border-2 border-dashed border-slateborder hover:border-fuchsia-400/70 transition flex flex-col items-center justify-center gap-3 p-4">
+                    <div class="w-12 h-12 rounded-full bg-slate-800/90 group-hover:bg-fuchsia-600/30 border border-slate-700 group-hover:border-fuchsia-400/60 flex items-center justify-center transition">
+                        <i data-lucide="plus" class="w-6 h-6 text-slate-300 group-hover:text-white"></i>
+                    </div>
+                    <span class="text-xs font-bold text-slate-300 group-hover:text-white text-center">Criar ficha de personagem</span>
+                </button>
+            `;
+
+            const charCards = filtered.map(c => {
+                const bgStyle = c.avatar
+                    ? `background-image: linear-gradient(to top, rgba(11,14,20,0.96) 10%, rgba(11,14,20,0.2) 60%), url('${c.avatar}'); background-size: cover; background-position: center;`
+                    : `background: linear-gradient(155deg, ${c.color || '#6366f1'}33, #0b0e14 85%);`;
+                const subtitle = c.lastRoom ? c.lastRoom : 'Sem aventura vinculada';
+                return `
+                    <button onclick="openCharActionModal('${c.id}')"
+                        class="group aspect-[3/4] rounded-2xl border border-slateborder hover:border-fuchsia-400/70 transition overflow-hidden relative flex flex-col justify-end text-left p-3.5 shadow-xl"
+                        style="${bgStyle}">
+                        ${!c.avatar ? `<div class="absolute inset-0 flex items-center justify-center opacity-20 group-hover:opacity-35 transition"><i data-lucide="user" class="w-20 h-20 text-white"></i></div>` : ''}
+                        <div class="relative z-10 flex flex-col gap-0.5">
+                            <span class="text-sm font-extrabold text-white truncate drop-shadow">${c.name}</span>
+                            <span class="text-[11px] font-medium ${c.lastRoom ? 'text-cyan-300' : 'text-slate-400'} truncate">${subtitle}</span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+
+            gridEl.innerHTML = createCard + charCards;
+            lucide.createIcons();
+        }
+
+        function renderAdventuresHub() {
+            const container = document.getElementById('hub-panel-adventures');
+            if (!container) return;
+            const camps = getCampaignsList();
+            if (camps.length === 0) {
+                container.innerHTML = `<div class="col-span-full bg-slatepanel/80 border border-slateborder rounded-2xl p-8 text-center text-xs text-slate-400">Nenhuma aventura registrada ainda. Use o painel do Mestre ou vincule um personagem a um código de sala.</div>`;
+                return;
+            }
+            container.innerHTML = camps.map(code => `
+                <div class="bg-slatepanel/90 border border-slateborder hover:border-indigo-400/60 rounded-2xl p-4 flex items-center justify-between gap-3 transition">
+                    <div>
+                        <span class="text-sm font-extrabold text-white tracking-wider">${code}</span>
+                        <p class="text-[11px] text-slate-400">Sala / Campanha</p>
+                    </div>
+                    <button onclick="window.open(buildUrl({ mode: 'overlay', room: '${code}', bg: 'transparent' }), '_blank')"
+                        class="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/45 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 transition">
+                        Abrir OBS
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function handlePlayerCreateCharacter(e) {
+            e.preventDefault();
+            const newChar = {
+                id: generateId(),
+                name: document.getElementById('pc-name').value.trim() || 'Sem Nome',
+                role: document.getElementById('pc-role').value.trim() || 'Sobrevivente',
+                color: document.getElementById('pc-color').value || '#e879f9',
+                avatar: (document.getElementById('pc-avatar')?.value || '').trim(),
+                hp: parseInt(document.getElementById('pc-hp').value, 10) || 100,
+                hpMax: parseInt(document.getElementById('pc-hp').value, 10) || 100,
+                tension: 0,
+                tensionMax: parseInt(document.getElementById('pc-tension').value, 10) || 10,
+                corpo: parseInt(document.getElementById('pc-corpo').value, 10) || 0,
+                mente: parseInt(document.getElementById('pc-mente').value, 10) || 0,
+                alma: parseInt(document.getElementById('pc-alma').value, 10) || 0,
+                inventory: '',
+                notes: '',
+                visible: true,
+                lastRoom: null
+            };
+            const roster = getPlayerRoster();
+            roster.unshift(newChar);
+            savePlayerRoster(roster);
+            closeCreateCharModal();
+            renderPlayerHub();
+            e.target.reset();
+            document.getElementById('pc-color').value = '#e879f9';
+            document.getElementById('pc-corpo').value = 2;
+            document.getElementById('pc-mente').value = 2;
+            document.getElementById('pc-alma').value = 2;
+            document.getElementById('pc-hp').value = 100;
+            document.getElementById('pc-tension').value = 10;
+            notify('Personagem criado e salvo sem aventura vinculada!');
+        }
+
+        function showControlView() {
+            hideAllViews();
+            const cv = document.getElementById('control-view');
+            cv.classList.remove('hidden');
+            cv.classList.add('flex');
+
+            const isPlayer = currentMode === 'player';
+            document.getElementById('header-subtitle').textContent = isPlayer
+                ? `Acesso do Jogador • Campanha ${currentRoom}`
+                : `Painel do Mestre • Campanha ${currentRoom}`;
+
+            document.getElementById('room-input').value = currentRoom;
+            document.getElementById('room-control-box').classList.toggle('hidden', isPlayer);
+            document.getElementById('master-header-actions').classList.toggle('hidden', isPlayer);
+            document.getElementById('sidebar-characters').classList.toggle('hidden', isPlayer);
+            document.getElementById('sheet-master-actions').classList.toggle('hidden', isPlayer);
+
+            const sheetSection = document.getElementById('main-sheet-section');
+            sheetSection.classList.toggle('lg:col-span-9', isPlayer);
+            sheetSection.classList.toggle('lg:col-span-6', !isPlayer);
+
+            renderControlView();
+            lucide.createIcons();
+        }
+
+        function applyRoomChange() {
+            const newRoom = (document.getElementById('room-input').value || 'MESA-01').trim().toUpperCase();
+            currentRoom = newRoom;
+            loadState(currentRoom);
+            activeCharId = appState.characters[0]?.id || null;
+            safeReplaceState(`?mode=${currentMode}&room=${encodeURIComponent(currentRoom)}`);
+            document.getElementById('header-subtitle').textContent = `Painel do Mestre • Campanha ${currentRoom}`;
+            renderControlView();
+            notify(`Conectado à campanha ${currentRoom}`);
+        }
+
+        function getActiveChar() {
+            return appState.characters.find(c => c.id === activeCharId) || null;
+        }
+
+        // =========================================================
+        // RENDERIZAÇÃO DO PAINEL
+        // =========================================================
+        function renderControlView() {
+            const campEl = document.getElementById('campaigns-list');
+            if (currentMode === 'master' && campEl) {
+                const camps = getCampaignsList();
+                campEl.innerHTML = camps.map(code => {
+                    const isActive = code === currentRoom;
+                    return `
+                        <div onclick="switchCampaign('${code}')"
+                            class="cursor-pointer px-2.5 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${isActive ? 'bg-fuchsia-500/15 border-fuchsia-400/60 text-white' : 'bg-slate-900/50 border-slateborder text-slate-400 hover:text-white hover:border-slate-600'}">
+                            <span class="text-xs font-bold tracking-wider truncate">${code}</span>
+                            <button onclick="removeCampaign('${code}', event)" class="p-1 rounded hover:bg-red-500/20 text-slate-500 hover:text-red-400 transition" title="Excluir campanha">
+                                <i data-lucide="x" class="w-3 h-3"></i>
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const listEl = document.getElementById('characters-list');
+            if (currentMode === 'master' && listEl) {
+                if (appState.characters.length === 0) {
+                    listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-4">Nenhum personagem ainda.<br>Clique em "+ Novo" para começar.</p>`;
+                } else {
+                    listEl.innerHTML = appState.characters.map(c => {
+                        const selected = c.id === activeCharId;
+                        const hpPct = Math.max(0, Math.min(100, (c.hp / Math.max(1, c.hpMax)) * 100));
+                        return `
+                            <button onclick="selectCharacter('${c.id}')"
+                                class="w-full text-left p-2.5 rounded-xl border transition flex flex-col gap-1.5 ${selected ? 'bg-slate-800/90 border-indigo-500/70' : 'bg-slate-900/50 border-slateborder hover:border-slate-600'}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${c.color}"></span>
+                                        <span class="text-xs font-bold text-white truncate">${c.name}</span>
+                                    </div>
+                                    ${!c.visible ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Oculto</span>` : ''}
+                                </div>
+                                <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                                    <div class="h-full bg-emerald-500 bar-transition" style="width:${hpPct}%"></div>
+                                </div>
+                            </button>
+                        `;
+                    }).join('');
+                }
+            }
+
+            const char = getActiveChar();
+            const emptyState = document.getElementById('sheet-empty-state');
+            const editor = document.getElementById('sheet-editor');
+
+            if (!char) {
+                emptyState.classList.remove('hidden');
+                emptyState.classList.add('flex');
+                editor.classList.add('hidden');
+                editor.classList.remove('flex');
+            } else {
+                emptyState.classList.add('hidden');
+                emptyState.classList.remove('flex');
+                editor.classList.remove('hidden');
+                editor.classList.add('flex');
+
+                document.getElementById('char-color-input').value = char.color || '#6366f1';
+                document.getElementById('char-name-input').value = char.name || '';
+                document.getElementById('char-role-input').value = char.role || '';
+                document.getElementById('hp-curr').value = char.hp;
+                document.getElementById('hp-max').value = char.hpMax;
+                document.getElementById('hp-bar-fill').style.width = `${Math.max(0, Math.min(100, (char.hp / Math.max(1, char.hpMax)) * 100))}%`;
+                document.getElementById('tension-curr').value = char.tension;
+                document.getElementById('tension-max').value = char.tensionMax;
+                document.getElementById('tension-bar-fill').style.width = `${Math.max(0, Math.min(100, (char.tension / Math.max(1, char.tensionMax)) * 100))}%`;
+                document.getElementById('attr-corpo').textContent = char.corpo;
+                document.getElementById('attr-mente').textContent = char.mente;
+                document.getElementById('attr-alma').textContent = char.alma;
+                document.getElementById('char-inventory').value = char.inventory || '';
+                document.getElementById('char-notes').value = char.notes || '';
+            }
+
+            renderHistory();
+            lucide.createIcons();
+        }
+
+        function renderHistory() {
+            const histEl = document.getElementById('roll-history');
+            if (!histEl) return;
+            if (appState.history.length === 0) {
+                histEl.innerHTML = `<p class="text-[11px] text-slate-500 text-center py-4">Nenhuma rolagem ainda.</p>`;
+                return;
+            }
+            histEl.innerHTML = appState.history.slice(0, 20).map(r => {
+                const diceBadges = r.allRolls.map(d => {
+                    const cls = d.isCrit
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-300'
+                        : d.isSuccess
+                            ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
+                            : 'bg-slate-800 border-slate-700 text-slate-400';
+                    const bonusStyle = d.isBonus ? 'border-dashed' : '';
+                    return `<span class="inline-flex items-center justify-center w-6 h-6 rounded border text-[11px] font-bold ${cls} ${bonusStyle}" title="${d.isBonus ? 'Dado Bônus (Explosão)' : 'Dado Inicial'}">${d.value}</span>`;
+                }).join('');
+                return `
+                    <div class="bg-slate-900/70 border border-slateborder rounded-xl p-2.5 flex flex-col gap-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-bold text-white truncate">${r.charName} • <span class="text-slate-400 font-medium">${r.label}</span></span>
+                            <span class="text-xs font-extrabold ${r.successes > 0 ? 'text-emerald-400' : 'text-red-400'}">${r.successes} ${r.successes === 1 ? 'sucesso' : 'sucessos'}</span>
+                        </div>
+                        <div class="flex flex-wrap gap-1">${diceBadges}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // =========================================================
+        // AÇÕES DE FICHA
+        // =========================================================
+        function selectCharacter(id) {
+            activeCharId = id;
+            renderControlView();
+        }
+
+        function createNewCharacter() {
+            const newChar = {
+                id: generateId(),
+                name: 'Novo Personagem',
+                role: 'Investigador',
+                color: '#6366f1',
+                hp: 100,
+                hpMax: 100,
+                tension: 0,
+                tensionMax: 10,
+                corpo: 2,
+                mente: 2,
+                alma: 2,
+                inventory: '',
+                notes: '',
+                visible: true
+            };
+            appState.characters.push(newChar);
+            activeCharId = newChar.id;
+            saveState();
+            renderControlView();
+        }
+
+        function updateCharField(field, value) {
+            const char = getActiveChar();
+            if (!char) return;
+            char[field] = value;
+            syncCharToRoster(char);
+            saveState();
+            if (field === 'name' || field === 'color') {
+                renderControlView();
+            }
+        }
+
+        function updateCharNumber(field, value) {
+            const char = getActiveChar();
+            if (!char) return;
+            char[field] = Math.max(0, parseInt(value, 10) || 0);
+            syncCharToRoster(char);
+            saveState();
+            renderControlView();
+        }
+
+        function stepStat(stat, delta) {
+            const char = getActiveChar();
+            if (!char) return;
+            const maxField = stat === 'hp' ? 'hpMax' : 'tensionMax';
+            char[stat] = Math.max(0, Math.min(char[maxField], char[stat] + delta));
+            syncCharToRoster(char);
+            saveState();
+            renderControlView();
+        }
+
+        function stepAttr(attr, delta) {
+            const char = getActiveChar();
+            if (!char) return;
+            char[attr] = Math.max(0, Math.min(20, char[attr] + delta));
+            syncCharToRoster(char);
+            saveState();
+            renderControlView();
+        }
+
+        function stepStat(stat, delta) {
+            const char = getActiveChar();
+            if (!char) return;
+            const maxField = stat === 'hp' ? 'hpMax' : 'tensionMax';
+            char[stat] = Math.max(0, Math.min(char[maxField], char[stat] + delta));
+            saveState();
+            renderControlView();
+        }
+
+        function stepAttr(attr, delta) {
+            const char = getActiveChar();
+            if (!char) return;
+            char[attr] = Math.max(0, Math.min(20, char[attr] + delta));
+            saveState();
+            renderControlView();
+        }
+
+        function toggleCharVisibility() {
+            const char = getActiveChar();
+            if (!char) return;
+            char.visible = !char.visible;
+            saveState();
+            renderControlView();
+        }
+
+        function deleteActiveCharacter() {
+            if (currentMode !== 'master') return;
+            appState.characters = appState.characters.filter(c => c.id !== activeCharId);
+            activeCharId = appState.characters[0]?.id || null;
+            saveState();
+            renderControlView();
+            notify('Ficha removida da campanha.');
+        }
+
+        // =========================================================
+        // LINKS E OBS
+        // =========================================================
+        function buildUrl(params) {
+            const base = window.location.href.split('?')[0];
+            return `${base}?${new URLSearchParams(params).toString()}`;
+        }
+
+        function copyOverlayUrl() {
+            copyText(buildUrl({ mode: 'overlay', room: currentRoom, bg: 'transparent' }), 'Link direto (transparente) para Browser Source do OBS copiado!');
+        }
+
+        function copyCharOverlayUrl() {
+            const char = getActiveChar();
+            if (!char) return;
+            copyText(buildUrl({ mode: 'overlay', room: currentRoom, char: char.id, bg: 'transparent' }), `Overlay transparente de ${char.name} copiado para o OBS!`);
+        }
+
+        function copyPlayerLink() {
+            const char = getActiveChar();
+            if (!char) return;
+            copyText(buildUrl({ mode: 'player', room: currentRoom, char: char.id }), `Link exclusivo do jogador ${char.name} copiado!`);
+        }
+
+        function openOverlayMode() {
+            window.open(buildUrl({ mode: 'overlay', room: currentRoom, bg: 'transparent' }), '_blank');
+        }
+
+        function copyCharOverlayUrl() {
+            const char = getActiveChar();
+            if (!char) return;
+            copyText(buildUrl({ mode: 'overlay', room: currentRoom, char: char.id }), `Overlay de ${char.name} copiado!`);
+        }
+
+        function copyPlayerLink() {
+            const char = getActiveChar();
+            if (!char) return;
+            copyText(buildUrl({ mode: 'player', room: currentRoom, char: char.id }), `Link exclusivo do jogador ${char.name} copiado!`);
+        }
+
+        function openOverlayMode() {
+            window.open(buildUrl({ mode: 'overlay', room: currentRoom }), '_blank');
+        }
+
+        // =========================================================
+        // MOTOR DE ROLAGEM POR SUCESSOS (EXPLOSÃO NO CRÍTICO)
+        // =========================================================
+        function stepBonusDice(delta) {
+            bonusDice = Math.max(-10, Math.min(10, bonusDice + delta));
+            document.getElementById('roll-bonus-display').textContent = bonusDice > 0 ? `+${bonusDice}` : bonusDice;
+        }
+
+        function rollAttribute(attrKey, attrLabel) {
+            const char = getActiveChar();
+            if (!char) return;
+            const pool = Math.max(1, (char[attrKey] || 0) + bonusDice);
+            executeSuccessRoll(char.name, char.id, char.color, attrLabel, pool);
+        }
+
+        function rollFreePool() {
+            const char = getActiveChar();
+            const count = Math.max(1, (parseInt(document.getElementById('roll-free-count').value, 10) || 1) + bonusDice);
+            executeSuccessRoll(
+                char ? char.name : 'Mestre',
+                char ? char.id : null,
+                char ? char.color : '#6366f1',
+                `Parada Livre (${count}d)`,
+                count
+            );
+        }
+
+        function executeSuccessRoll(charName, charId, charColor, label, initialCount) {
+            const sides = parseInt(document.getElementById('roll-die-type').value, 10) || 6;
+            const target = parseInt(document.getElementById('roll-target').value, 10) || 4;
+            const critVal = parseInt(document.getElementById('roll-crit-val').value, 10) || sides;
+            const explodeCrit = document.getElementById('roll-explode-crit').checked;
+
+            const allRolls = [];
+            let successes = 0;
+            let bonusCount = 0;
+            let queue = initialCount;
+            let isBonusPhase = false;
+            const maxExplosions = 20;
+
+            while (queue > 0 && bonusCount <= maxExplosions) {
+                let nextQueue = 0;
+                for (let i = 0; i < queue; i++) {
+                    const value = Math.floor(Math.random() * sides) + 1;
+                    const isCrit = value >= critVal;
+                    const isSuccess = value >= target;
+                    if (isSuccess) successes++;
+                    if (isCrit && explodeCrit && bonusCount < maxExplosions) {
+                        nextQueue++;
+                        bonusCount++;
+                    }
+                    allRolls.push({ value, isCrit, isSuccess, isBonus: isBonusPhase });
+                }
+                queue = nextQueue;
+                isBonusPhase = true;
+            }
+
+            const rollData = {
+                id: 'r_' + Date.now(),
+                charId,
+                charName,
+                charColor,
+                label,
+                sides,
+                successes,
+                bonusCount,
+                hasCrit: allRolls.some(d => d.isCrit),
+                allRolls,
+                timestamp: Date.now()
+            };
+
+            appState.history.unshift(rollData);
+            if (appState.history.length > 40) appState.history.pop();
+
+            playDiceSound(rollData.hasCrit);
+            saveState(rollData);
+            renderHistory();
+            notify(`${charName}: ${successes} ${successes === 1 ? 'sucesso' : 'sucessos'}!`);
+        }
+
+        function clearHistory() {
+            appState.history = [];
+            saveState();
+            renderHistory();
+        }
+
+        // =========================================================
+        // OVERLAY OBS (APENAS VIDA, TENSÃO, ATRIBUTOS E ROLAGENS)
+        // =========================================================
+        function setOverlayBg(bg) {
+            document.body.classList.remove('overlay-transparent', 'overlay-black', 'overlay-chroma');
+            if (bg === 'chroma') document.body.classList.add('overlay-chroma');
+            else if (bg === 'black') document.body.classList.add('overlay-black');
+            else document.body.classList.add('overlay-transparent');
+        }
+
+        function renderOverlay() {
+            const container = document.getElementById('overlay-cards');
+            const chars = targetCharId
+                ? appState.characters.filter(c => c.id === targetCharId)
+                : appState.characters.filter(c => c.visible !== false);
+
+            container.innerHTML = chars.map(c => {
+                const hpPct = Math.max(0, Math.min(100, (c.hp / Math.max(1, c.hpMax)) * 100));
+                const tenPct = Math.max(0, Math.min(100, (c.tension / Math.max(1, c.tensionMax)) * 100));
+                return `
+                    <div class="w-[340px] bg-slatepanel/90 backdrop-blur-md border border-slateborder rounded-2xl p-3.5 shadow-2xl flex flex-col gap-2.5" style="border-top: 3px solid ${c.color}">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-bold text-white truncate">${c.name}</h3>
+                                <p class="text-[10px] text-slate-400 truncate">${c.role || ''}</p>
+                            </div>
+                            <div class="flex gap-1.5 text-[10px] font-bold">
+                                <span class="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300">C:${c.corpo}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">M:${c.mente}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">A:${c.alma}</span>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-1">
+                            <div class="flex justify-between text-[10px] font-bold text-emerald-400">
+                                <span>VIDA</span><span>${c.hp}/${c.hpMax}</span>
+                            </div>
+                            <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+                                <div class="h-full bg-gradient-to-r from-emerald-500 to-green-400 bar-transition" style="width:${hpPct}%"></div>
+                            </div>
+                        </div>
+                        <div class="flex flex-col gap-1">
+                            <div class="flex justify-between text-[10px] font-bold text-purple-400">
+                                <span>TENSÃO</span><span>${c.tension}/${c.tensionMax}</span>
+                            </div>
+                            <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+                                <div class="h-full bg-gradient-to-r from-purple-500 to-fuchsia-400 bar-transition" style="width:${tenPct}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function showOverlayRollToast(roll) {
+            const toastContainer = document.getElementById('overlay-roll-toast');
+            if (!toastContainer) return;
+            const diceHtml = roll.allRolls.map(d => {
+                const cls = d.isCrit
+                    ? 'bg-amber-500/30 border-amber-400 text-amber-200'
+                    : d.isSuccess
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                        : 'bg-slate-800/90 border-slate-600 text-slate-400';
+                const dash = d.isBonus ? 'border-dashed' : '';
+                return `<span class="inline-flex items-center justify-center w-8 h-8 rounded-lg border-2 text-sm font-extrabold ${cls} ${dash}">${d.value}</span>`;
+            }).join('');
+
+            toastContainer.innerHTML = `
+                <div class="toast-enter bg-slatepanel/95 backdrop-blur-lg border-2 rounded-2xl px-5 py-3.5 shadow-2xl flex flex-col items-center gap-2 ${roll.hasCrit ? 'crit-glow' : 'border-indigo-500/60'}">
+                    <div class="text-xs font-bold text-slate-300">${roll.charName} • <span class="text-indigo-400">${roll.label}</span></div>
+                    <div class="text-2xl font-extrabold ${roll.successes > 0 ? 'text-emerald-400' : 'text-red-400'}">
+                        ${roll.successes} ${roll.successes === 1 ? 'SUCESSO' : 'SUCESSOS'}
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-1.5">${diceHtml}</div>
+                </div>
+            `;
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                const el = toastContainer.firstElementChild;
+                if (el) el.classList.replace('toast-enter', 'toast-exit');
+            }, 5000);
+        }
+
+        // =========================================================
+        // INICIALIZAÇÃO
+        // =========================================================
+        window.onload = function () {
+            updateUserBadge();
+            loadState(currentRoom);
+            if (modeParam === 'overlay') {
+                hideAllViews();
+                document.getElementById('overlay-view').classList.remove('hidden');
+                const bgParam = urlParams.get('bg') || 'transparent';
+                setOverlayBg(bgParam);
+                renderOverlay();
+            } else if (modeParam === 'master') {
+                if (!activeCharId && appState.characters.length > 0) activeCharId = appState.characters[0].id;
+                showControlView();
+            } else if (modeParam === 'player') {
+                enterAsPlayer();
+            } else {
+                goToLanding();
+            }
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>
